@@ -1,0 +1,30 @@
+name: Tests
+on:
+  push:
+    branches: [main, 'handoff/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Tkinter for headless imports
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk
+      - name: Verify CLI syntax and help
+        run: |
+          bash -n repo-manager.sh
+          bash repo-manager.sh -h
+      - name: Run regression tests (fake Git and gh)
+        run: python3 -m unittest discover -s tests -v

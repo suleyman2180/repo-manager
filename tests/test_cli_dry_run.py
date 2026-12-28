@@ -34,6 +34,7 @@ exit 0
             "gh": '''#!/bin/bash
 printf 'gh %s\n' "$*" >> "$CALL_LOG"
 case "$*" in
+  "auth status") [[ "${DENY_AUTH:-0}" == 0 ]] || exit 1;;
   "repo view owner/new") exit 1;;
   "repo list"*) echo "owner/demo";;
   *defaultBranchRef*) echo main;;
@@ -148,6 +149,14 @@ exit 0
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(existing.read_text(), "sentinel")
         self.assertFalse((self.project / "LICENSE").exists())
+
+    def test_denied_auth_does_not_mutate(self):
+        self.env["DENY_AUTH"] = "1"
+        before = self.snapshot()
+        result = self.run_cli(["-r", "owner/demo", "-d", str(self.project), "-y"])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual(self.log.read_text().splitlines(), ["gh auth status"])
 
     def test_interactive_protected_file_dry_run(self):
         source = self.protected_file(existing=True)

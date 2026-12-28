@@ -37,3 +37,9 @@ Bu devirde yalnızca belge değişti. Bulgular seçili dosyaların statik incele
 - GUI yeni repo ve güncelleme akışındaki ön-onay .gitignore, README, lisans ve korumalı dosya kopyaları planlanıp son onaydan sonra uygulanıyor. Dry-run durumunda yazılmıyor; mevcut kopya hedefleri ve lisans varyantları (LICENCE.txt dahil) korunuyor. GUI başlangıcındaki Git ayarı yazması push aşamasına ertelendi.
 - CLI ve GUI ortak `licenses.py` üreticisini kullanıyor; Apache 2.0 ve GPL v3 tam metinleri Debian/Ubuntu ortak lisans metinleriyle birebir, proje bildirimi ayrı. Projenin kendi MIT LICENSE dosyası değişmedi. README gerçek kısa seçenekleri ve Python 3.10+ gereksinimini gösteriyor; sabit başarı rozeti kaldırıldı.
 - İlk GUI regresyonunda 5 beklenen başarısızlık, lisans regresyonunda 4 beklenen başarısızlık; düzeltilmiş sürümde 25/25 test başarılı. Gerçek CLI akışı sahte git/gh ile üç lisansın ortak çıktı eşitliğini ve mevcut LICENCE.txt korumasını doğruladı. GUI görev metotları başsız test edildi, ekranlı tıklama ve gerçek uzak işlemler çalıştırılmadı. CI iş akışı ve çalışma sonucu ayrıca değerlendirilecek.
+
+## 29 Aralık — P3 CI ve son doğrulama
+
+- İki ek regresyon: GitHub CLI kimlik doğrulaması reddedildiğinde sıfır değişiklik ve mevcut olmayan korumalı hedefte GUI kuru deneme. Toplam 27/27 başarılı (Python 3.12.16); bash sözdizimi ve yardım çıktısı, Python derleme kontrolü, CI YAML yapısı ve diff kontrolü başarılı.
+- `.github/workflows/tests.yml`: Ubuntu 22.04/24.04, yalnızca salt okunur içerik yetkisi; testler fake Git/gh ile, gerçek depoya işlem yok. CI sonucu uzaktaki çalıştırma kaydıyla ayrıca doğrulanmalı. Sabit başarı rozeti kullanılmıyor.
+- Kalan doğrulamalar: tam grafik arayüz ekranlı kullanım (ortamda Xvfb yok), CI iş akışının uzak koşusu; gerçek GitHub push/commit akışları test sırasında çalıştırılmadı. 5 Ocak oturumunda sadece kalan test/belge işleri.

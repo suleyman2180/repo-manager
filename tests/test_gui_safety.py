@@ -72,3 +72,14 @@ class GuiSafety(unittest.TestCase):
             with self.assertRaises(gui.Abort):
                 self.app.t_update("owner/demo", str(source), "test")
         self.assertEqual(before, self.snapshot())
+
+
+    def test_update_dry_run_missing_protected_destination(self):
+        source = self.project / "fixture.txt"
+        source.write_text("source")
+        before = self.snapshot()
+        self.app.dry_run = True
+        self.app.capture = lambda args, cwd=None: (0, json.dumps({"defaultBranchRef": {"name": "main"}})) if args[:3] == ["gh", "repo", "view"] else (0, "")
+        with patch.object(gui, "dangerous", side_effect=lambda p: Path(p) == self.project):
+            self.app.t_update("owner/demo", str(source), "test")
+        self.assertEqual(before, self.snapshot())
