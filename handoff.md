@@ -23,3 +23,11 @@
 `python3 -m unittest discover -s tests -v` çalıştır. Sahte git ve gh çağrı günlüğünü, çıkış kodlarını ve geçici dizindeki farkları kontrol et. Grafik arayüz testleri için ekran gereksinimini ayrıca belirt.
 
 Bu devirde yalnızca belge değişti. Bulgular seçili dosyaların statik incelemesine dayanıyor. Çalışma zamanı testleri yapılmadı. İşleri kapatırken denenen sürümü, ortamı ve beklenen sonuçla gerçekleşen sonucu kaydet.
+
+## 29 Aralık — P1 CLI ara teslimi
+
+- Durum: CLI kuru deneme ve iptal regresyonları doğrulandı; GUI ve tam lisans şablonları sonraki adım.
+- Başlangıç: handoff dalı `60d5c47de721e26aba1886cd8fbd55970a23dc0f` (main `1d185ce`).
+- `-n` ve `--dry-run` eşdeğer; planlanan .gitignore ve kullanıcı ayarları kuru çalıştırmada yazılmaz. Normalde .gitignore, README/lisans ve korumalı dosya kopyası yalnızca onay sonrası yazılır; çakışan hedef ezilmez. Kuru çalıştırmada henüz oluşturulmamış hedefe cd yapılmaz; Git ve gh yazan komutlar çalışmaz. Git kimliği için ilk ayar dry-run'da saklanmaz; salt okunur Git durumunda optional locks kapalı.
+- Kanıt: ilk 5 yeni regresyonun baz sürümde 5'i de başarısız oldu. `bash -n repo-manager.sh`, `python3 -m unittest discover -s tests -v` (16/16), `git diff --check` başarılı. Sahte Git/gh ve geçici HOME ile dosya değişikliği ve komut günlüğü kontrol edildi. Gerçek uzak işlem, ekranlı GUI ve gerçek cihaz testi yok. Kota: bilinmiyor.
+- Kalan: GUI dry-run/iptal lisans ve ayar yazmaları, tam Apache/GPL ve aynı CLI/GUI lisans üretimi; CI ve README.
