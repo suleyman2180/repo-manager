@@ -447,6 +447,9 @@ class App:
                   foreground=MUTED).grid(row=4, column=1, sticky="w")
 
         def save():
+            if self.dry_var.get():
+                self.log("[DRY-RUN] Ayarlar kaydedilmeyecek.", "warn")
+                return
             self.cfg.update(KAYITLI_GIT_NAME=name.get().strip(), KAYITLI_GIT_EMAIL=email.get().strip(),
                             VARSAYILAN_DIR=clean(d.get()),
                             VARSAYILAN_VISIBILITY="2" if vis.get() == "Private" else "1")
@@ -459,6 +462,9 @@ class App:
             messagebox.showinfo("Ayarlar", "Ayarlar kaydedildi.\nYeni değerler sonraki işlemlerde kullanılır.")
 
         def reset():
+            if self.dry_var.get():
+                self.log("[DRY-RUN] Ayarlar silinmeyecek.", "warn")
+                return
             if not messagebox.askyesno("Sıfırla", "Kayıtlı ayarlar dosyası silinsin mi?"):
                 return
             try:
@@ -597,7 +603,7 @@ class App:
     def capture(self, args, cwd=None):
         if cwd and not os.path.isdir(cwd):
             return 1, ""
-        r = subprocess.run(args, cwd=cwd, capture_output=True, text=True, errors="replace", env=ENV)
+        r = subprocess.run(args, cwd=cwd, capture_output=True, text=True, errors="replace", env={**ENV, "GIT_OPTIONAL_LOCKS": "0"})
         return r.returncode, r.stdout.strip()
 
     def git(self, *a, cwd, **kw):
@@ -628,33 +634,36 @@ class App:
         found = [str(p.relative_to(cwd)) for p in walk_files(cwd, 4, "hidden")
                  if any(fnmatch.fnmatch(p.name, pat) for pat in SENSITIVE)]
         if not found:
-            return
+            return []
         self.log("UYARI: Hassas dosyalar tespit edildi: " + ", ".join(found), "err")
         msg = ("DİKKAT: Public repoya hassas dosya yüklemek CİDDİ GÜVENLİK RİSKİDİR!\n\n" if is_public else "")
         msg += "Bulunan dosyalar:\n" + "\n".join("  • " + f for f in found)
         if self.choice("Hassas dosyalar tespit edildi", msg, [".gitignore'a ekle ve devam et", "İptal"]) != 0:
             raise Abort("İşlem iptal edildi (hassas dosyalar).")
+        return found
+
+    def apply_ignore_plan(self, cwd, entries):
         gi = Path(cwd) / ".gitignore"
         have = set(gi.read_text(errors="ignore").splitlines()) if gi.exists() else set()
-        for f in found:
-            if f not in have:
-                self.write(gi, f + "\n", append=True)
-                self.log(f"'{f}' .gitignore dosyasına eklendi.", "ok")
+        pending = [e for e in dict.fromkeys(entries) if e not in have]
+        if pending:
+            self.write(gi, "".join(e + "\n" for e in pending), append=True)
 
     def gitignore_and_large(self, cwd):
+        planned = []
         gi = Path(cwd) / ".gitignore"
         if not gi.exists():
             dirs = [d for d in COMMON_DIRS if (Path(cwd) / d).is_dir()]
             if dirs and self.yesno("Temel .gitignore",
                                    "Şu klasörler var ama .gitignore yok:\n" + ", ".join(dirs) +
                                    "\n\nTemel bir .gitignore oluşturulsun mu?", "yes"):
-                self.write(gi, "".join(f"{d}/\n" for d in dirs) + ".DS_Store\n")
-                self.log(".gitignore oluşturuldu.", "ok")
+                planned = [f"{d}/" for d in dirs] + [".DS_Store"]
         big = [p for p in walk_files(cwd, 5, "git") if fsize(p) > BIG]
         if big:
             lst = "\n".join(f"  • {p.relative_to(cwd)} ({fsize(p) // 1048576} MB)" for p in big)
             if not self.yesno("100 MB üstü dosya", f"GitHub sınırı 100 MB'dır:\n{lst}\n\nDevam etmek istiyor musunuz?"):
                 raise Abort("İşlem iptal edildi (büyük dosya).")
+        return planned
 
     def confirm_summary(self, path, repo, branch, msg, cwd):
         st = ""
@@ -691,14 +700,15 @@ class App:
 
     def commit(self, cwd, target, msg):
         self.ensure_git_user(cwd)
-        self.git("add", target, cwd=cwd)
+        self.git("add", "--", target, cwd=cwd)
         if not self.dry_run:
             rc, _ = self.capture(["git", "diff", "--cached", "--quiet"], cwd)
             if rc == 0:
                 self.log("Commit edilecek değişiklik yok.", "warn")
                 return
         self.git("commit", "-m", msg, cwd=cwd)
-        self.log("✓ Commit oluşturuldu.", "ok")
+        if not self.dry_run:
+            self.log("✓ Commit oluşturuldu.", "ok")
 
     def set_origin(self, cwd, url):
         _, remotes = self.capture(["git", "remote"], cwd)
@@ -716,6 +726,7 @@ class App:
         if self.dry_run:
             self.log(f"[DRY-RUN] git push -u origin {branch}", "warn")
             return
+        self.capture(["gh", "auth", "setup-git"])
         self.capture(["git", "fetch", "origin", branch], cwd)
         if self.run(["git", "push", "-u", "origin", branch], cwd, check=False) == 0:
             self.log("✓ Başarıyla yüklendi!", "ok")
@@ -749,8 +760,6 @@ class App:
             self.base_status = "gh oturumu kapalı"
             self.post(messagebox.showerror, "Oturum yok", "Terminalde 'gh auth login' çalıştırın, sonra paneli yeniden açın.")
             raise Abort("Hata: 'gh' oturumu açık değil. 'gh auth login' yapın.")
-        if not self.dry_run:
-            self.capture(["gh", "auth", "setup-git"])
         self.base_status = "Hazır — GitHub oturumu açık"
         self.log("✓ git ve gh hazır, oturum açık.", "ok")
         self.t_refresh()
@@ -779,22 +788,20 @@ class App:
         if self.capture(["gh", "repo", "view", spec])[0] == 0:
             self.log(f"Uyarı: '{spec}' zaten mevcut! Güncelleme moduna geçiliyor…", "warn")
             return self.t_update(spec, d, msg or "Güncelleme")
-        self.sensitive_check(d, not private)
-        self.gitignore_and_large(d)
-
-        # Lisans oluşturma
-        if license_type:
-            author = self.cfg.get("KAYITLI_GIT_NAME") or ""
-            lic_file = write_license(d, license_type, author=author)
-            if lic_file:
-                self.log(f"Lisans dosyası ({license_type}) oluşturuldu: LICENSE", "ok")
-
+        planned = self.sensitive_check(d, not private) + self.gitignore_and_large(d)
+        msg = msg or "İlk commit"
+        self.confirm_summary(d, spec, "main", msg, d)
+        self.apply_ignore_plan(d, planned)
+        if license_type and not has_license(d):
+            if self.dry_run:
+                self.log(f"[DRY-RUN] Lisans: {license_type}", "warn")
+            else:
+                author = self.cfg.get("KAYITLI_GIT_NAME") or ""
+                if write_license(d, license_type, author=author):
+                    self.log(f"Lisans dosyası ({license_type}) oluşturuldu: LICENSE", "ok")
         rd = Path(d) / "README.md"
         if readme and not rd.exists():
             self.write(rd, f"# {name}\n")
-            self.log("README.md oluşturuldu.", "ok")
-        msg = msg or "İlk commit"
-        self.confirm_summary(d, spec, "main", msg, d)
         if not os.path.isdir(os.path.join(d, ".git")):
             self.git("init", cwd=d)
         self.git("branch", "-M", "main", cwd=d)
@@ -814,15 +821,23 @@ class App:
             raise Abort("Klasör/dosya bulunamadı.")
         path = os.path.abspath(path)
         name, add = repo.split("/")[-1], "."
+        planned_copy = None
         if os.path.isfile(path):
             dd, fn = os.path.split(path)
             add = fn
             if dangerous(dd):
+                if not REPO_RE.fullmatch(name) or name in (".", ".."):
+                    raise Abort("Geçersiz repo adı.")
                 wd = os.path.join(dd, name)
-                self.log(f"Seçilen dosya korumalı dizinde ({dd}). '{wd}' klasörü oluşturulup dosya içine alınıyor…", "warn")
-                if not self.dry_run:
-                    os.makedirs(wd, exist_ok=True)
-                    shutil.copy2(path, os.path.join(wd, fn))
+                planned_copy = Path(path)
+                dest = Path(wd) / fn
+                if Path(wd).is_symlink() or dest.exists() or dest.is_symlink():
+                    raise Abort("Hedef zaten mevcut; üzerine yazılmayacak.")
+                if any(fnmatch.fnmatch(fn, pat) for pat in SENSITIVE):
+                    raise Abort("Hassas kaynak dosya kopyalanmayacak.")
+                if fsize(planned_copy) > BIG and not self.yesno("100 MB üstü dosya", "Devam edilsin mi?"):
+                    raise Abort("İşlem iptal edildi.")
+                self.log(f"Planlanan kopya: {path} -> {dest}", "warn")
             else:
                 wd = dd
         else:
@@ -840,10 +855,24 @@ class App:
             url = info.get("sshUrl") or f"git@github.com:{repo}.git"
         is_public = not info.get("isPrivate", False)
 
-        self.sensitive_check(wd, is_public)
-        self.gitignore_and_large(wd)
+        planned = self.sensitive_check(wd, is_public) + self.gitignore_and_large(wd) if os.path.isdir(wd) else []
+        if planned_copy and not os.path.isdir(wd):
+            _, top = self.capture(["git", "rev-parse", "--show-toplevel"], str(planned_copy.parent))
+            if top and not self.yesno("Üst dizinde Git deposu var", "Ayrı depo başlatılsın mı?"):
+                raise Abort("İşlem iptal edildi.")
         msg = msg or "Güncelleme"
         self.confirm_summary(wd, repo, branch, msg, wd)
+        if planned_copy:
+            dest = Path(wd) / add
+            if self.dry_run:
+                self.log(f"[DRY-RUN] Kopya: {planned_copy} -> {dest}", "warn")
+            else:
+                if not os.path.isdir(wd):
+                    Path(wd).mkdir()
+                # Exclusive create; no existing destination can be overwritten.
+                with planned_copy.open("rb") as src, dest.open("xb") as dst:
+                    shutil.copyfileobj(src, dst)
+        self.apply_ignore_plan(wd, planned)
         if not os.path.isdir(os.path.join(wd, ".git")):
             self.git("init", cwd=wd)
             self.git("branch", "-M", branch, cwd=wd)

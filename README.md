@@ -1,10 +1,9 @@
 # 🚀 repo-manager (GitHub Yönetim Paneli)
 
 [![Lisans: MIT](https://img.shields.io/badge/Lisans-MIT-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/Python-3.8+-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.10+-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![Bash](https://img.shields.io/badge/Bash-4.0+-4EAA25.svg?logo=gnu-bash&logoColor=white)](https://www.gnu.org/software/bash/)
 [![GUI](https://img.shields.io/badge/Aray%C3%BCz-Tkinter%20(Koyu%20Tema)-0e639c.svg)]()
-[![Testler](https://img.shields.io/badge/Testler-9%20Ge%C3%A7ti-brightgreen.svg)]()
 
 **repo-manager**, GitHub CLI (`gh`) ve Git operasyonlarını hem **modern bir masaüstü grafik arayüzü (GUI)** hem de **gelişmiş bir terminal aracı (CLI)** ile zahmetsizce yönetmenizi sağlayan hepsi-bir-arada bir geliştirici aracıdır.
 
@@ -19,16 +18,16 @@
   - 100MB Büyük Dosya Koruması: GitHub'ın reddedeceği devasa dosyaları önceden yakalar.
 - **📜 Akıllı Lisans Sihirbazı (Yeni):**
   - Yeni repo oluşturulurken dizinde lisans dosyası yoksa otomatik olarak devreye girer.
-  - **MIT**, **Apache 2.0** veya **GNU GPL v3** lisanslarından birini seçtirerek yazar adı ve güncel yıl ile projeye `LICENSE` dosyası oluşturur.
+  - **MIT**, **Apache 2.0** veya **GNU GPL v3** lisanslarından birini seçtirerek yazar adı ve güncel yıl ile projeye `LICENSE` dosyası oluşturur. CLI ve GUI aynı şablonları kullanır; Apache 2.0 ve GPL v3 metinleri tam olarak bulunur.
 - **⚡ Asenkron ve Donmayan Arayüz:** Arka planda `threading` ve `Queue` kuyruk mimarisi sayesinde uzun süren git işlemlerinde bile pencere donmaz.
-- **Kuru Çalıştırma (`--dry-run`):** Gerçek commit ve push yapmadan önce işlemlerin simülasyonunu izleme imkanı.
+- **Kuru Çalıştırma (`--dry-run`):** Planı Git/gh yazan komutlar ve proje dosyası değişiklikleri olmadan izleme. GUI’de kuru çalıştırma kutusunu işaretleyin; GitHub durumunu sorgulamak için salt okunur erişim gerekebilir.
 - **Masaüstü Entegrasyonu:** Linux, macOS ve Windows sistemlerine özel tek tıkla masaüstü başlatıcıları oluşturur.
 
 ---
 
 ## 🛠️ Sistem Gereksinimleri
 
-- **Python 3.8+** (ve `python3-tk`)
+- **Python 3.10+** (ve `python3-tk`)
 - **Git**
 - **GitHub CLI (`gh`)** (`gh auth login` ile GitHub hesabınıza giriş yapılmış olmalıdır)
 
@@ -61,7 +60,7 @@ Kurulum tamamlandığında masaüstünüzde **GitHub Manager** (GUI) ve **GitHub
 python3 repo_manager_gui.py
 ```
 Sekmeler:
-- **Yeni Repo:** Yerel bir dizinden GitHub'da public/private repo oluşturur, README ve Lisans ekler.
+- **Yeni Repo:** Yerel bir dizinden GitHub'da public/private repo oluşturur, README ve lisansı son onaydan sonra ekler; mevcut LICENSE/LICENCE dosyasını korur.
 - **Repoyu Güncelle:** Seçilen yerel klasör veya dosyadaki değişiklikleri `main` dalına commit ve push eder.
 - **Klonla:** GitHub repolarını veya URL'lerini yerel diske indirir.
 - **Issue:** Repolardaki issue'ları listeler veya yeni hata kaydı açar.
@@ -75,8 +74,9 @@ Sekmeler:
 ```
 Parametreli hızlı çalıştırma:
 ```bash
-./repo-manager.sh --repo "kullanici/projem" --dir "~/projeler/projem" --msg "Yeni özellik"
-./repo-manager.sh --dry-run   # Test modunda çalıştır
+./repo-manager.sh -r "kullanici/projem" -d "$HOME/projeler/projem" -m "Yeni özellik"
+./repo-manager.sh --dry-run -r "kullanici/projem" -d "$HOME/projeler/projem" -m "Yeni özellik"
+# -n ile --dry-run aynı işlevi görür.
 ```
 
 ---

@@ -34,6 +34,7 @@ exit 0
             "gh": '''#!/bin/bash
 printf 'gh %s\n' "$*" >> "$CALL_LOG"
 case "$*" in
+  "repo view owner/new") exit 1;;
   "repo list"*) echo "owner/demo";;
   *defaultBranchRef*) echo main;;
   *isPrivate*) echo false;;
@@ -120,6 +121,33 @@ exit 0
         before = self.snapshot()
         result = self.run_cli(["-r", "owner/demo", "-d", str(self.project)], "1\ne\nh\n")
         self.assert_no_mutation(before, result)
+
+    def test_new_repo_decline_preserves_license_readme_and_ignore(self):
+        (self.project / "node_modules").mkdir()
+        before = self.snapshot()
+        result = self.run_cli(["-r", "owner/new", "-d", str(self.project)],
+                              "1\n\ne\ne\nh\n")
+        self.assert_no_mutation(before, result)
+
+    def test_real_cli_license_choice_matches_shared_generator(self):
+        from licenses import get_license_text
+        (self.home / ".gh_panel_config").write_text("KAYITLI_GIT_NAME='Fixture'\nKAYITLI_GIT_EMAIL='fixture@example.invalid'\n")
+        for choice, kind in (("1", "MIT"), ("2", "Apache-2.0"), ("3", "GPL-3.0")):
+            with self.subTest(kind=kind):
+                result = self.run_cli(["-r", "owner/new", "-d", str(self.project), "-y"], choice + "\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                target = self.project / "LICENSE"
+                self.assertEqual(target.read_text(), get_license_text(kind, "Fixture"))
+                target.unlink()
+
+    def test_real_cli_preserves_licence_variant(self):
+        existing = self.project / "LICENCE.txt"
+        existing.write_text("sentinel")
+        (self.home / ".gh_panel_config").write_text("KAYITLI_GIT_NAME='Fixture'\nKAYITLI_GIT_EMAIL='fixture@example.invalid'\n")
+        result = self.run_cli(["-r", "owner/new", "-d", str(self.project), "-y"])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(existing.read_text(), "sentinel")
+        self.assertFalse((self.project / "LICENSE").exists())
 
     def test_interactive_protected_file_dry_run(self):
         source = self.protected_file(existing=True)
