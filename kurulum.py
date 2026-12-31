@@ -258,12 +258,14 @@ def windows_shortcuts(desktop):
     ps = (
         "$s=(New-Object -COM WScript.Shell).CreateShortcut(" + q(lnk) + "); "
         "$s.TargetPath=" + q(target) + "; "
-        "$s.Arguments=" + q('"' + str(GUI) + '"') + "; "
+        "$s.Arguments=" + q('"' + str(BASE / 'launcher.py') + '"') + "; "
         "$s.WorkingDirectory=" + q(BASE) + "; "
         "$s.Description='GitHub Yönetim Paneli'; $s.Save()"
     )
     enc = base64.b64encode(ps.encode("utf-16-le")).decode()
-    run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc], check=True)
+    run(["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", enc], check=True)
+    if not lnk.is_file():
+        raise OSError(f"Kısayol oluşturulamadı: {lnk}")
     ok(f"Windows kısayolu (.lnk) oluşturuldu: {lnk}")
     made.append(lnk)
     if CLI.exists():
@@ -418,8 +420,16 @@ def kurulum():
         remove_shortcuts()
         return 0
 
-    if not GUI.exists():
-        err(f"'{GUI.name}' bulunamadı. kurulum.py ile aynı klasörde olmalı.")
+    if sys.version_info < (3, 10):
+        err("Python 3.10 veya daha yeni sürüm gerekli.")
+        return 1
+    required = (GUI, BASE / "launcher.py", BASE / "licenses.py",
+                BASE / "license_templates" / "Apache-2.0.txt",
+                BASE / "license_templates" / "GPL-3.0.txt")
+    missing_files = [str(path.relative_to(BASE)) for path in required if not path.is_file()]
+    if missing_files:
+        err("Eksik proje dosyaları: " + ", ".join(missing_files))
+        info("GitHub'dan tüm repo ZIP dosyasını indirip aynı klasöre çıkarın.")
         return 1
     if OS != "Windows" and CLI.exists():
         CLI.chmod(CLI.stat().st_mode | 0o111)  # çalıştırılabilir yap
