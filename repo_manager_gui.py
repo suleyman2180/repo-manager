@@ -5,6 +5,12 @@ repo-manager.sh betiğinin grafik arayüzlü sürümü.
 Gereksinimler: python3-tk, git, gh (GitHub CLI, 'gh auth login' yapılmış olmalı)
 Çalıştırma:    python3 repo_manager_gui.py
 """
+# Run through the launcher before importing GUI dependencies, so failures
+# are visible even when this script is started with pythonw.exe.
+if __name__ == "__main__":
+    from launcher import main
+    raise SystemExit(main())
+
 import fnmatch
 import json
 import os
@@ -22,8 +28,9 @@ from licenses import has_license, write_license
 try:
     import tkinter as tk
     from tkinter import ttk, filedialog, messagebox, simpledialog, scrolledtext
-except ImportError:
-    sys.exit("tkinter bulunamadı. Kurulum: sudo apt install python3-tk")
+except ImportError as exc:
+    raise RuntimeError("Tkinter bulunamadı. Windows'ta Python'u Tcl/Tk desteğiyle; "
+                       "Ubuntu'da python3-tk paketini kurun.") from exc
 
 HOME = str(Path.home())
 SENSITIVE = (".env", "*.pem", "*.key", "*id_rsa*", "credentials*", "secrets*")
@@ -922,7 +929,3 @@ class App:
 
     def mainloop(self):
         self.root.mainloop()
-
-
-if __name__ == "__main__":
-    App().mainloop()
