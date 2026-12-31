@@ -80,7 +80,7 @@ class WindowsSmoke(unittest.TestCase):
             shutil.copy(kurulum.BASE / "baslat.cmd", script)
             (project / "launcher.py").write_text(
                 "from pathlib import Path\nprint('FIXTURE_LAUNCHED')\n"
-                "assert Path.cwd() == Path(__file__).resolve().parent\n",
+                "assert Path.cwd().samefile(Path(__file__).resolve().parent)\n",
                 encoding="utf-8",
             )
             result = subprocess.run(
@@ -90,3 +90,12 @@ class WindowsSmoke(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("FIXTURE_LAUNCHED", result.stdout)
+            # A failed child must leave visible guidance and preserve its code.
+            (project / "launcher.py").write_text("raise SystemExit(7)\n", encoding="utf-8")
+            failed = subprocess.run(
+                ["cmd.exe", "/d", "/c", "call", str(script)],
+                cwd=root, capture_output=True, text=True, encoding="utf-8",
+                errors="replace", input="\n", timeout=20,
+            )
+            self.assertEqual(failed.returncode, 7, failed.stdout + failed.stderr)
+            self.assertIn("baslatilamadi", failed.stdout)
