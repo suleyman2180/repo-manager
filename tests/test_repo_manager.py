@@ -72,6 +72,18 @@ class TestGuiHelpers(unittest.TestCase):
         # Güvenli özel alt dizin
         self.assertFalse(rmg.dangerous(f"{home}/projects/my-cool-app"))
 
+    def test_windows_roots_and_case_variants_blocked(self):
+        import ntpath
+        from unittest.mock import patch
+        # Pure path resolution: never access a physical drive or UNC server.
+        with patch.object(rmg.os, "path", ntpath), \
+             patch.object(ntpath, "realpath", side_effect=ntpath.normpath), \
+             patch.object(rmg, "HOME", r"C:\Users\Fixture"):
+            self.assertTrue(rmg.dangerous("D:\\"))
+            self.assertTrue(rmg.dangerous(r"c:\users\fixture\DESKTOP"))
+            self.assertTrue(rmg.dangerous("\\\\server\\share\\"))
+            self.assertFalse(rmg.dangerous(r"D:\projects\demo"))
+
     def test_fsize(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp_dir:

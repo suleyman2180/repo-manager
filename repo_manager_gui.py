@@ -97,10 +97,18 @@ def clean(p):
 
 
 def dangerous(p):
-    bad = {os.path.realpath(x) for x in (
+    # Check each drive/share root before resolving it; on Windows comparison
+    # is case-insensitive. Resolve symlinks as well for existing protected paths.
+    absolute = os.path.normcase(os.path.abspath(p))
+    if os.path.dirname(absolute) == absolute:
+        return True
+    resolved = os.path.normcase(os.path.realpath(p))
+    if os.path.dirname(resolved) == resolved:
+        return True
+    bad = {os.path.normcase(os.path.realpath(x)) for x in (
         HOME, f"{HOME}/Downloads", f"{HOME}/Masaüstü", f"{HOME}/Desktop",
         "/", "/tmp", "/var", "/usr", "/etc")}
-    return os.path.realpath(p) in bad
+    return resolved in bad
 
 
 def walk_files(root, maxdepth, skip):
