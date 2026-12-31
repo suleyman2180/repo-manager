@@ -91,7 +91,7 @@ def out_of(cmd):
 
 # ------------------------------------------------------------ bağımlılık kontrolü
 def have_tk():
-    r = subprocess.run([sys.executable, "-c", "import tkinter"], capture_output=True)
+    r = subprocess.run([sys.executable, "-c", "import tkinter; tkinter.Tcl()"], capture_output=True)
     return r.returncode == 0
 
 
@@ -147,7 +147,7 @@ def check_deps():
     if not missing:
         ok("tkinter, git ve gh hazır.")
 
-    if shutil.which("gh"):
+    if not missing and shutil.which("gh"):
         if out_of(["gh", "auth", "status"])[0] != 0:
             warn("GitHub CLI oturumu açık değil.")
             if ask_yes("Şimdi 'gh auth login' başlatılsın mı?"):
@@ -165,11 +165,21 @@ def check_deps():
 def desktop_dir():
     home = Path.home()
     if OS == "Windows":
-        rc, out = out_of(["powershell", "-NoProfile", "-Command",
-                          "[Environment]::GetFolderPath('Desktop')"])
+        # PowerShell 5.1's console encoding can corrupt non-ASCII paths.
+        # Return ASCII base64 of explicit UTF-8, then decode in Python.
+        rc, out = out_of(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                          "[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("
+                          "[Environment]::GetFolderPath('Desktop')))"])
+        desktop = home / "Desktop"
         if rc == 0 and out:
-            return Path(out)
-        return home / "Desktop"
+            try:
+                decoded = base64.b64decode(out, validate=True).decode("utf-8")
+                if decoded and Path(decoded).is_absolute():
+                    desktop = Path(decoded)
+            except (ValueError, UnicodeError):
+                pass
+        desktop.mkdir(parents=True, exist_ok=True)
+        return desktop
     if OS == "Linux" and shutil.which("xdg-user-dir"):
         rc, out = out_of(["xdg-user-dir", "DESKTOP"])
         if rc == 0 and out and Path(out) != home and Path(out).is_dir():
@@ -415,7 +425,12 @@ def kurulum():
         CLI.chmod(CLI.stat().st_mode | 0o111)  # çalıştırılabilir yap
 
     if "--no-deps" not in sys.argv:
-        check_deps()
+        missing = check_deps()
+        if missing:
+            err("Eksik bağımlılıklar: " + ", ".join(missing))
+            if OS == "Windows":
+                info("Kurulumdan sonra yeni bir terminal açıp tekrar deneyin; PATH güncellenmiş olabilir.")
+            return 1
 
     ask_settings()
 
