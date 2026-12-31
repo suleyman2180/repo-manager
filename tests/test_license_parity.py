@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import tempfile
@@ -28,8 +29,10 @@ class LicenseParity(unittest.TestCase):
                     shell_dir.mkdir()
                     gui_dir.mkdir()
                     result = subprocess.run([sys.executable, str(ROOT / "licenses.py"),
-                                             str(shell_dir), kind, "Fixture"], capture_output=True)
+                                             str(shell_dir), kind, "Fixture"], capture_output=True,
+                                            env={**os.environ, "PYTHONIOENCODING": "cp1252"})
                     self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("LICENSE", result.stdout.decode("utf-8"))
                     actual = write_license(gui_dir, kind, "Fixture")
                     self.assertTrue((shell_dir / "LICENSE").is_file())
                     self.assertEqual((shell_dir / "LICENSE").read_bytes(), actual.read_bytes())

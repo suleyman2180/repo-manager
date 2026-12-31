@@ -76,10 +76,16 @@ def write_license(directory: str | Path, license_type: str, author: str = "") ->
 
 if __name__ == "__main__":
     import argparse
+    import sys
+    # Windows pipes may default to cp1252, which cannot encode Turkish
+    # messages. Keep the CLI output UTF-8 like the license files.
+    if sys.stdout is not None:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="Ortak CLI/GUI lisans oluşturucu")
     parser.add_argument("directory")
     parser.add_argument("license_type", choices=TEMPLATES)
     parser.add_argument("author", nargs="?", default="")
     args = parser.parse_args()
     result = write_license(args.directory, args.license_type, args.author)
-    print("LICENSE oluşturuldu." if result else "Mevcut lisans korundu; dosya oluşturulmadı.")
+    if sys.stdout is not None:
+        print("LICENSE oluşturuldu." if result else "Mevcut lisans korundu; dosya oluşturulmadı.")
