@@ -69,3 +69,24 @@ class WindowsSmoke(unittest.TestCase):
             self.assertEqual(os.path.normcase(actual["target"]), os.path.normcase(str(expected)))
             self.assertEqual(actual["arguments"], '"' + str(kurulum.BASE / "launcher.py") + '"')
             self.assertEqual(os.path.normcase(actual["cwd"]), os.path.normcase(str(kurulum.BASE)))
+
+    def test_cmd_launcher_from_another_directory(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            project = root / "Türkçe proje"
+            project.mkdir()
+            script = project / "baslat.cmd"
+            shutil.copy(kurulum.BASE / "baslat.cmd", script)
+            (project / "launcher.py").write_text(
+                "from pathlib import Path\nprint('FIXTURE_LAUNCHED')\n"
+                "assert Path.cwd() == Path(__file__).resolve().parent\n",
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                ["cmd.exe", "/d", "/c", "call", str(script)],
+                cwd=root, capture_output=True, text=True, encoding="utf-8",
+                errors="replace", input="\n", timeout=20,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("FIXTURE_LAUNCHED", result.stdout)
