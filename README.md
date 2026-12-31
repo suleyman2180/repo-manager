@@ -27,7 +27,7 @@
 
 ## 🛠️ Sistem Gereksinimleri
 
-- **Python 3.10+** (ve `python3-tk`)
+- **Python 3.10+** ve Tcl/Tk (Windows: Python kurulumunda **tcl/tk and IDLE**; Ubuntu: `python3-tk`)
 - **Git**
 - **GitHub CLI (`gh`)** (`gh auth login` ile GitHub hesabınıza giriş yapılmış olmalıdır)
 
@@ -35,7 +35,7 @@
 
 ## 📦 Kurulum
 
-Proje dizininde tek bir komutla etkileşimli kurulum sihirbazını çalıştırabilirsiniz:
+Projenin tamamını (Python dosyaları ve `license_templates/` dahil) indirin, ZIP ise çıkarın. Linux/macOS'ta proje dizininden etkileşimli kurulum sihirbazını çalıştırın:
 
 ```bash
 python3 kurulum.py
@@ -49,7 +49,32 @@ python3 kurulum.py --no-deps  # Bağımlılık denetimini atlar
 python3 kurulum.py --kaldir   # Oluşturulan masaüstü kısayollarını kaldırır
 ```
 
-Kurulum tamamlandığında masaüstünüzde **GitHub Manager** (GUI) ve **GitHub Manager (Terminal)** kısayolları hazır olacaktır.
+Linux/macOS'ta **GitHub Manager** (GUI) ve **GitHub Manager (Terminal)** kısayolları oluşturulur. Windows'ta GUI için masaüstü kısayolu oluşturulur; Bash sürümünü Git Bash veya WSL ile elle başlatabilirsiniz.
+
+### Windows'ta açma ve hata giderme
+
+1. Python 3.10 veya daha yeni bir sürüm kurun; Tcl/Tk desteği etkin olmalı. Git ve GitHub CLI (`gh`) da gerekli.
+2. ZIP'in tamamını bir klasöre çıkarın. **`baslat.cmd`** dosyasına çift tıklayarak arayüzü açabilirsiniz. Bir hata oluşursa pencere açık kalır.
+3. Masaüstü kısayolunu kurmak veya güncellemek için PowerShell'i proje klasöründe açın:
+
+   ```powershell
+   py -3 kurulum.py
+   ```
+
+   Python Launcher (`py`) yoksa `python kurulum.py` kullanın. Kurulum bir eksik bağımlılık bildirirse onu giderin ve yeni bir terminal açıp tekrar deneyin. `--no-deps` yalnızca bağımlılıkları kendiniz yönetiyorsanız kullanılmalıdır.
+
+Arayüz açılmazsa terminalde hatayı görüntüleyin:
+
+```powershell
+py -3 --version
+py -3 -m tkinter
+git --version
+gh --version
+gh auth status
+py -3 launcher.py
+```
+
+`py -3 -m tkinter` küçük bir test penceresi açmalıdır. Pencereyi kapattıktan sonra diğer komutları çalıştırın. `gh auth status` oturum açık değilse kendi terminalinizde `gh auth login` çalıştırın. `py` bulunmazsa komutlarda `py -3` yerine `python` kullanın. Hata mesajını paylaşırken parola, token ya da hesap bilgilerinizi gizleyin.
 
 ---
 
@@ -57,8 +82,10 @@ Kurulum tamamlandığında masaüstünüzde **GitHub Manager** (GUI) ve **GitHub
 
 ### 1. Grafik Arayüzü (GUI) Başlatma
 ```bash
-python3 repo_manager_gui.py
+python3 launcher.py
 ```
+
+Windows'ta `baslat.cmd` veya `py -3 launcher.py` kullanın. Eski `repo_manager_gui.py` giriş noktası da başlatıcıya yönlendirir.
 Sekmeler:
 - **Yeni Repo:** Yerel bir dizinden GitHub'da public/private repo oluşturur, README ve lisansı son onaydan sonra ekler; mevcut LICENSE/LICENCE dosyasını korur.
 - **Repoyu Güncelle:** Seçilen yerel klasör veya dosyadaki değişiklikleri `main` dalına commit ve push eder.
@@ -83,7 +110,7 @@ Parametreli hızlı çalıştırma:
 
 ## 🧪 Testlerin Çalıştırılması
 
-Proje çekirdek modülleri, güvenlik mekanizmaları ve lisans şablonları için birim testleri içerir:
+Proje çekirdek modülleri, güvenlik mekanizmaları, kurulum ve lisans şablonları için testler içerir. Tam Bash/GUI regresyon paketi Linux üzerinde, taşınabilir Python testleri ve gerçek Tk/kısayol/başlatıcı duman testleri Windows CI üzerinde çalışır.
 
 ```bash
 python3 -m unittest discover -s tests -v
