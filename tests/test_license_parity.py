@@ -1,4 +1,5 @@
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -26,7 +27,7 @@ class LicenseParity(unittest.TestCase):
                     gui_dir = Path(temp) / (kind + "-gui")
                     shell_dir.mkdir()
                     gui_dir.mkdir()
-                    result = subprocess.run(["python3", str(ROOT / "licenses.py"),
+                    result = subprocess.run([sys.executable, str(ROOT / "licenses.py"),
                                              str(shell_dir), kind, "Fixture"], capture_output=True)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     actual = write_license(gui_dir, kind, "Fixture")
