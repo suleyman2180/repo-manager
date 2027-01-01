@@ -32,49 +32,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 """,
-    "Apache-2.0": """                                 Apache License
-                           Version 2.0, January 2004
-                        http://www.apache.org/licenses/
-
-   Copyright {year} {author}
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-""",
-    "GPL-3.0": """                    GNU GENERAL PUBLIC LICENSE
-                       Version 3, 29 June 2007
-
- Copyright (C) {year} {author}
-
- Everyone is permitted to copy and distribute verbatim copies
- of this license document, but changing it is not allowed.
-
-                            Preamble
-
-  The GNU General Public License is a free, copyleft license for
-software and other kinds of works.
-  This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-  This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-along with this program.  If not, see <https://www.gnu.org/licenses/>.
-"""
+    "Apache-2.0": (Path(__file__).resolve().parent / "license_templates" / "Apache-2.0.txt").read_text(encoding="utf-8"),
+    "GPL-3.0": (Path(__file__).resolve().parent / "license_templates" / "GPL-3.0.txt").read_text(encoding="utf-8"),
 }
 
 
@@ -83,7 +42,7 @@ def has_license(directory: str | Path) -> bool:
     path = Path(directory)
     if not path.is_dir():
         return False
-    return any((path / name).exists() for name in LICENSE_NAMES)
+    return any((path / name).exists() or (path / name).is_symlink() for name in LICENSE_NAMES)
 
 
 def get_license_text(license_type: str, author: str = "") -> str:
@@ -93,7 +52,10 @@ def get_license_text(license_type: str, author: str = "") -> str:
         return ""
     year = datetime.datetime.now().year
     clean_author = (author or "").strip() or "Project Contributors"
-    return tmpl.format(year=year, author=clean_author)
+    if license_type == "MIT":
+        return tmpl.format(year=year, author=clean_author)
+    # Proje bildirimi ayrı tutulur, kanonik lisans metni değiştirilmez.
+    return f"Project copyright (c) {year} {clean_author}\n\n" + tmpl
 
 
 def write_license(directory: str | Path, license_type: str, author: str = "") -> Path | None:
@@ -101,6 +63,29 @@ def write_license(directory: str | Path, license_type: str, author: str = "") ->
     text = get_license_text(license_type, author)
     if not text:
         return None
+    if has_license(directory):
+        return None
     target = Path(directory) / "LICENSE"
-    target.write_text(text, encoding="utf-8")
+    try:
+        with target.open("x", encoding="utf-8") as fh:
+            fh.write(text)
+    except FileExistsError:
+        return None
     return target
+
+
+if __name__ == "__main__":
+    import argparse
+    import sys
+    # Windows pipes may default to cp1252, which cannot encode Turkish
+    # messages. Keep the CLI output UTF-8 like the license files.
+    if sys.stdout is not None:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    parser = argparse.ArgumentParser(description="Ortak CLI/GUI lisans oluşturucu")
+    parser.add_argument("directory")
+    parser.add_argument("license_type", choices=TEMPLATES)
+    parser.add_argument("author", nargs="?", default="")
+    args = parser.parse_args()
+    result = write_license(args.directory, args.license_type, args.author)
+    if sys.stdout is not None:
+        print("LICENSE oluşturuldu." if result else "Mevcut lisans korundu; dosya oluşturulmadı.")

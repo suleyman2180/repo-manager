@@ -91,7 +91,7 @@ def out_of(cmd):
 
 # ------------------------------------------------------------ bağımlılık kontrolü
 def have_tk():
-    r = subprocess.run([sys.executable, "-c", "import tkinter"], capture_output=True)
+    r = subprocess.run([sys.executable, "-c", "import tkinter; tkinter.Tcl()"], capture_output=True)
     return r.returncode == 0
 
 
@@ -147,7 +147,7 @@ def check_deps():
     if not missing:
         ok("tkinter, git ve gh hazır.")
 
-    if shutil.which("gh"):
+    if not missing and shutil.which("gh"):
         if out_of(["gh", "auth", "status"])[0] != 0:
             warn("GitHub CLI oturumu açık değil.")
             if ask_yes("Şimdi 'gh auth login' başlatılsın mı?"):
@@ -165,11 +165,21 @@ def check_deps():
 def desktop_dir():
     home = Path.home()
     if OS == "Windows":
-        rc, out = out_of(["powershell", "-NoProfile", "-Command",
-                          "[Environment]::GetFolderPath('Desktop')"])
+        # PowerShell 5.1's console encoding can corrupt non-ASCII paths.
+        # Return ASCII base64 of explicit UTF-8, then decode in Python.
+        rc, out = out_of(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                          "[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("
+                          "[Environment]::GetFolderPath('Desktop')))"])
+        desktop = home / "Desktop"
         if rc == 0 and out:
-            return Path(out)
-        return home / "Desktop"
+            try:
+                decoded = base64.b64decode(out, validate=True).decode("utf-8")
+                if decoded and Path(decoded).is_absolute():
+                    desktop = Path(decoded)
+            except (ValueError, UnicodeError):
+                pass
+        desktop.mkdir(parents=True, exist_ok=True)
+        return desktop
     if OS == "Linux" and shutil.which("xdg-user-dir"):
         rc, out = out_of(["xdg-user-dir", "DESKTOP"])
         if rc == 0 and out and Path(out) != home and Path(out).is_dir():
@@ -248,12 +258,14 @@ def windows_shortcuts(desktop):
     ps = (
         "$s=(New-Object -COM WScript.Shell).CreateShortcut(" + q(lnk) + "); "
         "$s.TargetPath=" + q(target) + "; "
-        "$s.Arguments=" + q('"' + str(GUI) + '"') + "; "
+        "$s.Arguments=" + q('"' + str(BASE / 'launcher.py') + '"') + "; "
         "$s.WorkingDirectory=" + q(BASE) + "; "
         "$s.Description='GitHub Yönetim Paneli'; $s.Save()"
     )
     enc = base64.b64encode(ps.encode("utf-16-le")).decode()
-    run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc], check=True)
+    run(["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", enc], check=True)
+    if not lnk.is_file():
+        raise OSError(f"Kısayol oluşturulamadı: {lnk}")
     ok(f"Windows kısayolu (.lnk) oluşturuldu: {lnk}")
     made.append(lnk)
     if CLI.exists():
@@ -408,14 +420,27 @@ def kurulum():
         remove_shortcuts()
         return 0
 
-    if not GUI.exists():
-        err(f"'{GUI.name}' bulunamadı. kurulum.py ile aynı klasörde olmalı.")
+    if sys.version_info < (3, 10):
+        err("Python 3.10 veya daha yeni sürüm gerekli.")
+        return 1
+    required = (GUI, BASE / "launcher.py", BASE / "licenses.py",
+                BASE / "license_templates" / "Apache-2.0.txt",
+                BASE / "license_templates" / "GPL-3.0.txt")
+    missing_files = [str(path.relative_to(BASE)) for path in required if not path.is_file()]
+    if missing_files:
+        err("Eksik proje dosyaları: " + ", ".join(missing_files))
+        info("GitHub'dan tüm repo ZIP dosyasını indirip aynı klasöre çıkarın.")
         return 1
     if OS != "Windows" and CLI.exists():
         CLI.chmod(CLI.stat().st_mode | 0o111)  # çalıştırılabilir yap
 
     if "--no-deps" not in sys.argv:
-        check_deps()
+        missing = check_deps()
+        if missing:
+            err("Eksik bağımlılıklar: " + ", ".join(missing))
+            if OS == "Windows":
+                info("Kurulumdan sonra yeni bir terminal açıp tekrar deneyin; PATH güncellenmiş olabilir.")
+            return 1
 
     ask_settings()
 

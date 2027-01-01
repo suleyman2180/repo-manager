@@ -5,6 +5,7 @@ set -Eeuo pipefail
 # Konfigürasyon Dosyası Yolu ve Varsayılanlar
 # -----------------------------------------------------------------------------
 CONFIG_FILE="$HOME/.gh_panel_config"
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 
 KAYITLI_GIT_NAME=""
 KAYITLI_GIT_EMAIL=""
@@ -27,6 +28,10 @@ tek_tirnakla() {
 }
 
 konfigurasyon_kaydet() {
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "[DRY-RUN] Ayarlar kaydedilmeyecek."
+    return 0
+  fi
   {
     echo "# GitHub Yönetim Paneli Kayıtlı Ayarları"
     echo "KAYITLI_GIT_NAME=$(tek_tirnakla "${KAYITLI_GIT_NAME:-}")"
@@ -182,7 +187,7 @@ GitHub Yönetim Paneli - (for idris enes yiğit)
 Git ve GitHub CLI (gh) komutlarını yönetmenizi sağlayan araç.
 
 Seçenekler:
-  -n          Kuru çalıştırma (dry-run): Değişiklik yapmadan adımları yazdırır.
+  -n, --dry-run Kuru çalıştırma (dry-run): Değişiklik yapmadan adımları yazdırır.
   -r REPO     Hedef repo adı veya 'kullanici/repo' (ör: my-repo veya org/my-repo).
   -m MESAJ    Commit mesajı.
   -p          Yeni repoyu gizli (private) olarak ayarla (Varsayılan: public).
@@ -198,6 +203,22 @@ EOF
 # -----------------------------------------------------------------------------
 # Argüman Ayrıştırma (getopts)
 # -----------------------------------------------------------------------------
+# Uzun seçeneği kısa eşdeğerine çevir, seçenek değerlerine dokunma.
+args=()
+expect_value=0
+for arg in "$@"; do
+  if (( expect_value )); then
+    args+=("$arg")
+    expect_value=0
+  else
+    case "$arg" in
+      --dry-run) args+=(-n) ;;
+      -r|-m|-d) args+=("$arg"); expect_value=1 ;;
+      *) args+=("$arg") ;;
+    esac
+  fi
+done
+set -- "${args[@]}"
 while getopts "nr:m:pd:yh" opt; do
   case "$opt" in
     n) DRY_RUN=1 ;;
@@ -211,6 +232,7 @@ while getopts "nr:m:pd:yh" opt; do
   esac
 done
 shift $((OPTIND -1))
+if [[ "$DRY_RUN" -eq 1 ]]; then export GIT_OPTIONAL_LOCKS=0; fi
 
 # -----------------------------------------------------------------------------
 # Yardımcı Komut Çalıştırıcı (Dry-Run)
@@ -238,9 +260,6 @@ kontrol_et_bagimliliklar() {
   if ! gh auth status &>/dev/null; then
     echo -e "${RED}Hata: 'gh' CLI oturumu açık değil. Lütfen 'gh auth login' yapın.${NC}" >&2
     exit 1
-  fi
-  if [[ "$DRY_RUN" -eq 0 ]]; then
-    gh auth setup-git &>/dev/null || true
   fi
 }
 
@@ -389,6 +408,27 @@ git_init_guvenlik_kontrolu() {
 # -----------------------------------------------------------------------------
 # Hassas Dosya Taraması
 # -----------------------------------------------------------------------------
+PLAN_IGNORE=()
+gitignore_planla() {
+  local k="$1" mevcut
+  grep -qxF -- "$k" .gitignore 2>/dev/null && return 0
+  for mevcut in "${PLAN_IGNORE[@]}"; do
+    [[ "$mevcut" == "$k" ]] && return 0
+  done
+  PLAN_IGNORE+=("$k")
+  echo "Planlanan .gitignore girdisi: $k"
+}
+gitignore_plani_uygula() {
+  local k
+  for k in "${PLAN_IGNORE[@]}"; do
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+      echo "[DRY-RUN] .gitignore girdisi: $k"
+    elif ! grep -qxF -- "$k" .gitignore 2>/dev/null; then
+      printf '%s\n' "$k" >> .gitignore
+    fi
+  done
+}
+
 hassas_dosya_tara() {
   local is_public="${1:-1}"
   local bulunanlar=()
@@ -408,10 +448,7 @@ hassas_dosya_tara() {
     if [[ "$secim" == "1" ]]; then
       for f in "${bulunanlar[@]}"; do
         local temiz_f="${f#./}"
-        if ! grep -qxF "$temiz_f" .gitignore 2>/dev/null; then
-          echo "$temiz_f" >> .gitignore
-          echo -e "${GREEN}'$temiz_f' .gitignore dosyasına eklendi.${NC}"
-        fi
+        gitignore_planla "$temiz_f"
       done
     else
       echo -e "${RED}İşlem iptal edildi.${NC}"
@@ -433,9 +470,8 @@ gitignore_ve_buyuk_dosya_kontrol() {
     if [[ ${#yaygin_klasorler[@]} -gt 0 ]]; then
       echo -e "${YELLOW}Şu klasörler tespit edildi ancak .gitignore yok:${NC} ${yaygin_klasorler[*]}"
       if onay_al "Temel bir .gitignore oluşturulsun mu?" "E"; then
-        for k in "${yaygin_klasorler[@]}"; do echo "$k/" >> .gitignore; done
-        echo ".DS_Store" >> .gitignore
-        echo -e "${GREEN}.gitignore oluşturuldu.${NC}"
+        for k in "${yaygin_klasorler[@]}"; do gitignore_planla "$k/"; done
+        gitignore_planla ".DS_Store"
       fi
     fi
   fi
@@ -506,7 +542,7 @@ ozet_goster() {
   echo -e "\n${BLUE}================ İŞLEM ÖZETİ ================${NC}"
   echo -e "  ${BOLD}Yol/Dizin:${NC} $yol\n  ${BOLD}Hedef Repo:${NC} $repo\n  ${BOLD}Hedef Dal:${NC}  $dal\n  ${BOLD}Mesaj:${NC}      $msg"
   echo -e "${BOLD}Değişiklikler:${NC}"
-  git status --short || true
+  GIT_OPTIONAL_LOCKS=0 git status --short || true
   echo -e "${BLUE}============================================${NC}\n"
 }
 
@@ -514,7 +550,11 @@ commit_olustur() {
   local add_target="${1:-.}"
   local commit_msg="${2:-Güncelleme}"
   git_kullanici_kontrol
-  calistir git add "$add_target"
+  calistir git add -- "$add_target"
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    calistir git commit -m "$commit_msg"
+    return 0
+  fi
   if git diff --cached --quiet; then
     echo -e "${YELLOW}Commit edilecek değişiklik yok.${NC}"
     return 0
@@ -525,6 +565,7 @@ commit_olustur() {
 
 push_et() {
   local target_branch="${1:-main}"
+  if [[ "$DRY_RUN" -eq 0 ]]; then gh auth setup-git &>/dev/null || true; fi
   echo -e "${BLUE}Uzak sunucu kontrol ediliyor...${NC}"
   calistir git fetch origin "$target_branch" &>/dev/null || true
 
@@ -608,8 +649,8 @@ lisans_kontrol_ve_ekle() {
 
   # Lisans dosyası var mı kontrol et
   local found=0
-  for f in LICENSE LICENSE.md LICENSE.txt LICENCE LICENCE.md; do
-    if [[ -f "$target_path/$f" ]]; then
+  for f in LICENSE LICENSE.md LICENSE.txt LICENCE LICENCE.md LICENCE.txt; do
+    if [[ -e "$target_path/$f" || -L "$target_path/$f" ]]; then
       found=1
       break
     fi
@@ -630,88 +671,19 @@ lisans_kontrol_ve_ekle() {
   read -r -p "Lisans seçiminiz [1-4] (Varsayılan: 1): " l_input
   l_choice="${l_input:-1}"
 
+  local license_type=""
   case "$l_choice" in
-    1)
-      cat <<EOF > "$target_path/LICENSE"
-MIT License
-
-Copyright (c) $year $author
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-EOF
-      echo -e "${GREEN}✓ MIT Lisansı 'LICENSE' dosyası olarak oluşturuldu.${NC}"
-      ;;
-    2)
-      cat <<EOF > "$target_path/LICENSE"
-                                 Apache License
-                           Version 2.0, January 2004
-                        http://www.apache.org/licenses/
-
-   Copyright $year $author
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-EOF
-      echo -e "${GREEN}✓ Apache 2.0 Lisansı 'LICENSE' dosyası olarak oluşturuldu.${NC}"
-      ;;
-    3)
-      cat <<EOF > "$target_path/LICENSE"
-                    GNU GENERAL PUBLIC LICENSE
-                       Version 3, 29 June 2007
-
- Copyright (C) $year $author
-
- Everyone is permitted to copy and distribute verbatim copies
- of this license document, but changing it is not allowed.
-
-                            Preamble
-
-  The GNU General Public License is a free, copyleft license for
-software and other kinds of works.
-  This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-  This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-along with this program.  If not, see <https://www.gnu.org/licenses/>.
-EOF
-      echo -e "${GREEN}✓ GNU GPL v3 Lisansı 'LICENSE' dosyası olarak oluşturuldu.${NC}"
-      ;;
-    *)
-      echo -e "${YELLOW}Lisans eklenmedi, devam ediliyor.${NC}"
-      ;;
+    1) license_type="MIT" ;;
+    2) license_type="Apache-2.0" ;;
+    3) license_type="GPL-3.0" ;;
+    *) echo "Lisans eklenmedi, devam ediliyor."; return 0 ;;
   esac
+  if ! command -v python3 &>/dev/null; then
+    echo "Ortak lisans oluşturucu için Python 3.10+ gerekir." >&2
+    return 1
+  fi
+  calistir python3 "$SCRIPT_DIR/licenses.py" "$target_path" "$license_type" "$author"
+
 }
 
 # -----------------------------------------------------------------------------
@@ -765,22 +737,22 @@ yeni_repo_olustur() {
     [[ ! -f "README.md" ]] && onay_al "README.md oluşturulsun mu?" "E" && add_readme=1
   fi
 
+  PLAN_IGNORE=()
   hassas_dosya_tara "$is_public" || return 0
   gitignore_ve_buyuk_dosya_kontrol || return 0
-
-  if [[ "$add_readme" -eq 1 ]]; then
-    echo "# $repo_name" > README.md
-    echo -e "${GREEN}README.md oluşturuldu.${NC}"
-  fi
-
-  # Lisans Kontrolü ve Seçimi
-  if [[ "$DRY_RUN" -eq 0 ]]; then
-    lisans_kontrol_ve_ekle "$target_path"
-  fi
 
   local commit_msg="${OPT_MSG:-"İlk commit"}"
   ozet_goster "$target_path" "$full_repo_spec" "main" "$commit_msg"
   onay_al "Devam edilsin mi?" "H" || return 0
+
+  gitignore_plani_uygula
+  if [[ "$add_readme" -eq 1 ]]; then
+    echo "# $repo_name" > README.md
+    echo -e "${GREEN}README.md oluşturuldu.${NC}"
+  fi
+  if [[ "$DRY_RUN" -eq 0 ]]; then
+    lisans_kontrol_ve_ekle "$target_path"
+  fi
 
   [[ ! -d ".git" ]] && calistir git init
   calistir git branch -M main
@@ -808,52 +780,88 @@ mevcut_repo_guncelle() {
   local sadece_repo_adi="${full_repo##*/}"
 
   local target_path="$OPT_DIR"; local working_dir=""; local add_target="."
+  local planned_copy=""
   if [[ -z "$target_path" ]]; then
     echo -e "\n1) Tüm klasör  2) Belirli bir dosya"
     read -r -p "Seçim (1/2) [Vars: 1]: " h_tipi
-    h_tipi="${h_tipi:-1}"
-    if [[ "$h_tipi" == "2" ]]; then
+    if [[ "${h_tipi:-1}" == "2" ]]; then
       target_path=$(secim_yap "file" "Eklenecek / Güncellenecek Dosyayı Seçin")
-      [[ -z "$target_path" ]] && return 0
-
-      local dosya_dizini; dosya_dizini=$(dirname "$target_path")
-      local dosya_adi; dosya_adi=$(basename "$target_path")
-
-      if tehlikeli_dizin_mi "$dosya_dizini"; then
-        working_dir="$dosya_dizini/$sadece_repo_adi"
-        echo -e "${YELLOW}Seçilen dosya korumalı dizinde ($dosya_dizini).${NC}"
-        echo -e "${CYAN}Otomatik olarak '$working_dir' klasörü oluşturulup dosya içine alınıyor...${NC}"
-        mkdir -p "$working_dir"
-        cp "$target_path" "$working_dir/$dosya_adi"
-        add_target="$dosya_adi"
-      else
-        working_dir="$dosya_dizini"
-        add_target="$dosya_adi"
-      fi
     else
       target_path=$(secim_yap "directory" "Proje Klasörünü Seçin")
-      [[ -z "$target_path" ]] && return 0
-      working_dir="$target_path"
+    fi
+    [[ -z "$target_path" ]] && return 0
+  fi
+  if [[ -f "$target_path" ]]; then
+    local dosya_dizini dosya_adi
+    dosya_dizini=$(cd "$(dirname -- "$target_path")" && pwd -P)
+    dosya_adi=$(basename -- "$target_path")
+    target_path="$dosya_dizini/$dosya_adi"
+    working_dir="$dosya_dizini"
+    add_target="$dosya_adi"
+    if tehlikeli_dizin_mi "$dosya_dizini"; then
+      repo_adi_dogrula "$sadece_repo_adi" || return 1
+      [[ "$sadece_repo_adi" != "." && "$sadece_repo_adi" != ".." ]] || return 1
+      working_dir="$dosya_dizini/$sadece_repo_adi"
+      planned_copy="$target_path"
+      echo "Planlanan kopya: $planned_copy -> $working_dir/$add_target"
+      # Mevcut dosya veya sembolik bağlantı asla ezilmez.
+      if [[ -L "$working_dir" || -e "$working_dir/$add_target" || -L "$working_dir/$add_target" ]]; then
+        echo "Hedef zaten mevcut; üzerine yazılmayacak."
+        return 0
+      fi
+      case "$add_target" in
+        .env|*.pem|*.key|*id_rsa*|credentials*|secrets*)
+          echo "Hassas kaynak dosya kopyalanmayacak."
+          return 0 ;;
+      esac
+      if [[ $(stat -c %s -- "$planned_copy") -gt 104857600 ]]; then
+        onay_al "GitHub sınırı 100MB'dır. Devam etmek istiyor musunuz?" "H" || return 0
+      fi
     fi
   else
-    if [[ -f "$target_path" ]]; then 
-      local dosya_dizini; dosya_dizini=$(dirname "$target_path")
-      local dosya_adi; dosya_adi=$(basename "$target_path")
-      if tehlikeli_dizin_mi "$dosya_dizini"; then
-        working_dir="$dosya_dizini/$sadece_repo_adi"
-        mkdir -p "$working_dir"
-        cp "$target_path" "$working_dir/$dosya_adi"
-        add_target="$dosya_adi"
-      else
-        working_dir="$dosya_dizini"
-        add_target="$dosya_adi"
-      fi
-    else 
-      working_dir="$target_path"
-    fi
+    working_dir="$target_path"
   fi
 
-  cd "$working_dir" || { echo -e "${RED}Dizine geçilemedi.${NC}"; return 0; }
+  if [[ ! -d "$working_dir" ]]; then
+    if [[ -z "$planned_copy" ]]; then
+      echo "Dizin bulunamadı."
+      return 1
+    fi
+    # Dizin henüz mevcut değil; planı göster, onaya kadar cd veya yazma yok.
+    local planned_branch planned_url planned_msg
+    planned_branch=$(gh repo view "$full_repo" --json defaultBranchRef -q .defaultBranchRef.name 2>/dev/null || echo main)
+    planned_url=$(gh repo view "$full_repo" --json url -q .url 2>/dev/null || echo "https://github.com/$full_repo.git")
+    planned_msg="${OPT_MSG:-Güncelleme}"
+    local parent_root
+    parent_root=$(git -C "$(dirname -- "$working_dir")" rev-parse --show-toplevel 2>/dev/null || true)
+    if [[ -n "$parent_root" ]]; then
+      onay_al "Üst dizinde Git deposu mevcut; ayrı depo başlatılsın mı?" "H" || return 0
+    fi
+    echo "Hedef: $full_repo / ${planned_branch:-main}; mesaj: $planned_msg"
+    onay_al "Devam edilsin mi?" "H" || return 0
+    # mkdir without -p detects a destination created since planning.
+    calistir mkdir -- "$working_dir"
+    calistir cp -n -- "$planned_copy" "$working_dir/$add_target"
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+      calistir git -C "$working_dir" init
+      calistir git -C "$working_dir" branch -M "${planned_branch:-main}"
+      calistir git -C "$working_dir" remote add origin "$planned_url"
+      calistir git -C "$working_dir" add -- "$add_target"
+      calistir git -C "$working_dir" commit -m "$planned_msg"
+      calistir git -C "$working_dir" push -u origin "${planned_branch:-main}"
+      return 0
+    fi
+    # Tek son onay: kopya başarılıysa planlanan Git işlemlerini uygula.
+    cmp -s -- "$planned_copy" "$working_dir/$add_target" || return 1
+    cd "$working_dir" || return 1
+    calistir git init
+    calistir git branch -M "${planned_branch:-main}"
+    remote_origin_ayarla "$planned_url" || return 0
+    commit_olustur "$add_target" "$planned_msg"
+    push_et "${planned_branch:-main}"
+    return 0
+  fi
+  cd "$working_dir" || { echo -e "${RED}Dizine geçilemedi.${NC}"; return 1; }
   git_init_guvenlik_kontrolu "$working_dir" || return 0
 
   local target_branch
@@ -869,6 +877,7 @@ mevcut_repo_guncelle() {
   local is_private; is_private=$(gh repo view "$full_repo" --json isPrivate -q .isPrivate 2>/dev/null || echo "false")
   local is_public=1; [[ "$is_private" == "true" ]] && is_public=0
 
+  PLAN_IGNORE=()
   hassas_dosya_tara "$is_public" || return 0
   gitignore_ve_buyuk_dosya_kontrol || return 0
 
@@ -876,6 +885,15 @@ mevcut_repo_guncelle() {
   ozet_goster "$working_dir" "$full_repo" "$target_branch" "$commit_msg"
   onay_al "Devam edilsin mi?" "H" || return 0
 
+  if [[ -n "$planned_copy" ]]; then
+    if [[ -e "$add_target" || -L "$add_target" ]]; then
+      echo "Hedef zaten mevcut; üzerine yazılmayacak."
+      return 0
+    fi
+    calistir cp -n -- "$planned_copy" "$add_target"
+    if [[ "$DRY_RUN" -eq 0 ]]; then cmp -s -- "$planned_copy" "$add_target" || return 1; fi
+  fi
+  gitignore_plani_uygula
   [[ ! -d ".git" ]] && { calistir git init; calistir git branch -M "$target_branch"; }
   remote_origin_ayarla "$remote_url" || return 0
   commit_olustur "$add_target" "$commit_msg"
@@ -988,7 +1006,7 @@ ayarlari_yonet() {
       ;;
     2)
       if onay_al "Kayıtlı konfigürasyon dosyası silinsin mi?" "H"; then
-        rm -f "$CONFIG_FILE"
+        calistir rm -f "$CONFIG_FILE"
         KAYITLI_GIT_NAME=""
         KAYITLI_GIT_EMAIL=""
         VARSAYILAN_DIR=""

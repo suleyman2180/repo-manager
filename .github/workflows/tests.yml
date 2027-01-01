@@ -1,0 +1,55 @@
+name: Tests
+on:
+  push:
+    branches: [main, 'handoff/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Tkinter for headless imports
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk
+      - name: Verify CLI syntax and help
+        run: |
+          bash -n repo-manager.sh
+          bash repo-manager.sh -h
+      - name: Run regression tests (fake Git and gh)
+        run: python3 -m unittest discover -s tests -v
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check Tcl/Tk and compile Python entry points
+        run: |
+          python -c "import tkinter; print(tkinter.Tcl().eval('info patchlevel'))"
+          python -m py_compile launcher.py kurulum.py repo_manager_gui.py licenses.py
+      - name: Run portable Python regression tests
+        shell: pwsh
+        run: |
+          $suites = @('test_repo_manager.py', 'test_gui_safety.py', 'test_installer.py', 'test_license_parity.py', 'test_startup.py')
+          foreach ($suite in $suites) {
+            python -m unittest discover -s tests -p $suite -v
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Open actual Tk window and inspect native Windows shortcut
+        run: python -m unittest discover -s tests -p test_windows_smoke.py -v
