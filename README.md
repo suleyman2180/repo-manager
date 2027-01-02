@@ -1,3 +1,13 @@
+<!-- SerUP brand -->
+<p align="center">
+  <a href="https://serup.com.tr/">
+    <img src="assets/brand/serup-badge.png" width="72" height="72" alt="SerUP amblemi">
+  </a>
+  <br>
+  <strong><a href="https://serup.com.tr/">SerUP</a></strong>
+</p>
+<!-- /SerUP brand -->
+
 # 🚀 repo-manager (GitHub Yönetim Paneli)
 
 [![Lisans: MIT](https://img.shields.io/badge/Lisans-MIT-blue.svg)](LICENSE)
@@ -121,3 +131,4 @@ python3 -m unittest discover -s tests -v
 ## 📄 Lisans
 
 Bu proje [MIT Lisansı](LICENSE) kapsamında açık kaynak olarak lisanslanmıştır.
+
